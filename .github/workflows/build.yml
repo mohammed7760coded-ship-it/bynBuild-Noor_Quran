@@ -35,14 +35,37 @@ jobs:
           else
             echo "::warning::Quran font download failed, using default font"
           fi
+      - name: Download Adhan audio
+        run: |
+          mkdir -p native/res/raw
+          if ! ls native/res/raw/adhan.* >/dev/null 2>&1; then
+            for u in \
+              "https://www.islamcan.com/audio/adhan/azan1.mp3" \
+              "https://www.islamcan.com/audio/adhan/azan2.mp3" \
+              "https://www.islamcan.com/audio/adhan/azan3.mp3"; do
+              curl -fsSL --retry 3 -A "Mozilla/5.0" "$u" -o native/res/raw/adhan.mp3 && [ "$(stat -c%s native/res/raw/adhan.mp3)" -gt 20000 ] && break
+              rm -f native/res/raw/adhan.mp3
+            done
+          fi
+          if ls native/res/raw/adhan.* >/dev/null 2>&1; then
+            echo "Adhan audio ready"
+            ls -lh native/res/raw/adhan.*
+          else
+            echo "::warning::Adhan audio download failed, using system notification sound"
+          fi
       - name: Apply Android settings
         run: |
           RES=android/app/src/main/res
+          # إزالة أيقونات فلاتر الافتراضية حتى لا تظهر في الإشعارات أو النظام
+          rm -f $RES/mipmap-*/ic_launcher.png
           cp -r native/res/. $RES/
+          # نسخ أيقونة نور القرآن باسم ic_launcher أيضًا لتغطية كل المراجع الافتراضية
+          cp $RES/mipmap-anydpi-v26/ic_noor.xml $RES/mipmap-anydpi-v26/ic_launcher.xml
+          cp $RES/mipmap-anydpi/ic_noor.xml $RES/mipmap-anydpi/ic_launcher.xml
           sed -i 's/android:label="[^"]*"/android:label="نور القرآن"/' android/app/src/main/AndroidManifest.xml
           sed -i 's/android:icon="[^"]*"/android:icon="@mipmap\/ic_noor"/' android/app/src/main/AndroidManifest.xml
           python3 tool/patch_android.py
-          if ls native/res/raw/adhan.* >/dev/null 2>&1; then
+          if ls $RES/raw/adhan.* >/dev/null 2>&1; then
             echo "DEFINES=--dart-define=ADHAN=true" >> "$GITHUB_ENV"
           fi
       - run: flutter pub get
