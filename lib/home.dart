@@ -1,0 +1,410 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:quran/quran.dart' as quran;
+
+import 'audio.dart';
+import 'khatmah.dart';
+import 'main.dart';
+import 'names.dart';
+import 'notify.dart';
+import 'prayer_times.dart';
+import 'quran_page.dart';
+import 'stories.dart';
+
+// آيات مختارة تتغير يوميًا
+const _daily = <(int, int)>[
+  (2, 255), (2, 286), (3, 139), (94, 6), (65, 3), (13, 28), (2, 152), (39, 53), (20, 46), (93, 3),
+  (2, 186), (29, 69), (3, 159), (12, 87), (40, 60), (2, 153), (8, 46), (17, 80), (25, 74), (59, 22),
+  (3, 8), (14, 7), (16, 128), (33, 41), (18, 46), (24, 35), (55, 13), (57, 4), (67, 2), (112, 1),
+];
+
+class DashboardPage extends StatefulWidget {
+  const DashboardPage({super.key, required this.onGo});
+  final void Function(int) onGo;
+
+  @override
+  State<DashboardPage> createState() => _DashboardPageState();
+}
+
+class _DashboardPageState extends State<DashboardPage> {
+  Timer? _tick;
+  DateTime _now = DateTime.now();
+  bool _showDailyTr = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+        valueListenable: tabTick,
+        builder: (context, _, __) {
+          final scheme = Theme.of(context).colorScheme;
+          final day = _now.difference(DateTime(2024)).inDays;
+          final (s, a) = _daily[day % _daily.length];
+          final lastSurah = prefs.getInt('lastSurah');
+          final lastAyah = prefs.getInt('lastAyah') ?? 1;
+          final h = _now.hour;
+          final greeting = h < 12 ? 'صباح الخير' : (h < 18 ? 'نهارك سعيد' : 'مساء الخير');
+
+          final city = selectedCity;
+          final (nextName, nextTime, remaining) = nextPrayerInfo(_now, city);
+
+          Widget stat(IconData i, String v, String l, {VoidCallback? onTap}) => Expanded(
+                child: Card(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: onTap,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Column(children: [
+                        Icon(i, color: scheme.primary),
+                        const SizedBox(height: 5),
+                        Text(v, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+                        Text(l, style: const TextStyle(fontSize: 12)),
+                      ]),
+                    ),
+                  ),
+                ),
+              );
+
+          Widget quickTile(IconData icon, String title, String subtitle, VoidCallback onTap) => Card(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(icon, color: scheme.primary, size: 28),
+                        const SizedBox(height: 8),
+                        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        Text(subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('نور القرآن'),
+              actions: [
+                IconButton(
+                  tooltip: 'بحث في الآيات',
+                  icon: const Icon(Icons.search),
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => const VerseSearchPage()))
+                      .then((_) => tabTick.value++),
+                ),
+                IconButton(
+                  tooltip: 'الإعدادات',
+                  icon: const Icon(Icons.settings),
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => const SettingsPage()))
+                      .then((_) => tabTick.value++),
+                ),
+              ],
+            ),
+            body: Centered(
+              child: ListView(
+                padding: const EdgeInsets.all(12),
+                children: [
+                  // بطاقة آية اليوم والتاريخ الهجري
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [kGreen, kDeep]),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: kGold.withValues(alpha: .45)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('$greeting 🌙',
+                                style: const TextStyle(color: kGold, fontSize: 21, fontWeight: FontWeight.bold)),
+                            Text(hijriDateArabic(_now),
+                                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        const Text('آية اليوم', style: TextStyle(color: Colors.white70)),
+                        const SizedBox(height: 10),
+                        Center(
+                          child: Text(cleanVerse(s, a),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontFamily: kQuranFont, color: Colors.white, fontSize: 25, height: 1.9)),
+                        ),
+                        if (_showDailyTr) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            quran.getVerseTranslation(s, a),
+                            textDirection: TextDirection.ltr,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.5),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text('سورة ${quran.getSurahNameArabic(s)} • الآية ${arabicNumber(a)}',
+                                  style: const TextStyle(color: kGold)),
+                            ),
+                            IconButton(
+                              tooltip: 'ترجمة الآية',
+                              color: _showDailyTr ? kGold : Colors.white,
+                              icon: const Icon(Icons.translate, size: 20),
+                              onPressed: () => setState(() => _showDailyTr = !_showDailyTr),
+                            ),
+                            IconButton(
+                              tooltip: 'نسخ',
+                              color: Colors.white,
+                              icon: const Icon(Icons.copy, size: 20),
+                              onPressed: () async {
+                                await Clipboard.setData(ClipboardData(text: ayahShareText(s, a)));
+                                if (context.mounted) toast(context, 'تم نسخ الآية');
+                              },
+                            ),
+                            IconButton(
+                              tooltip: 'قراءة السورة',
+                              color: Colors.white,
+                              icon: const Icon(Icons.open_in_new, size: 20),
+                              onPressed: () => openSurah(context, s, a).then((_) => tabTick.value++),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  // شريط الصلاة القادمة
+                  Card(
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: kGreen,
+                        foregroundColor: kGold,
+                        child: const Icon(Icons.mosque),
+                      ),
+                      title: Text('الصلاة القادمة: $nextName (${formatTimeAr(nextTime)})',
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text('${city.name} • متبقي ${formatCountdownAr(remaining)}'),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => widget.onGo(2),
+                    ),
+                  ),
+
+                  // بطاقة متابعة الختمة الذكية
+                  Card(
+                    color: scheme.secondaryContainer.withValues(alpha: .55),
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: kGold,
+                        foregroundColor: kDeep,
+                        child: const Icon(Icons.auto_graph),
+                      ),
+                      title: Text(
+                        hasActiveKhatmah
+                            ? 'خطة الختمة • ${arabicNumber((khatmahProgress * 100).round())}٪'
+                            : 'ابدأ خطة الختمة الذكية',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: Text(
+                        hasActiveKhatmah
+                            ? 'تمت قراءة ${arabicNumber(khatmahReadPages)} من ٦٠٤ صفحة • سلسلة ${arabicNumber(khatmahStreak)} أيام'
+                            : 'اختر خطة (٧، ١٥، ٣٠، ٦٠ يومًا) وتابع وردك اليومي',
+                      ),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.of(context)
+                          .push(MaterialPageRoute(builder: (_) => const KhatmahPage()))
+                          .then((_) => tabTick.value++),
+                    ),
+                  ),
+
+                  if (lastSurah != null)
+                    Card(
+                      color: scheme.primaryContainer,
+                      child: ListTile(
+                        leading: const Icon(Icons.auto_stories),
+                        title: const Text('تابع القراءة', style: TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text('سورة ${quran.getSurahNameArabic(lastSurah)} - الآية ${arabicNumber(lastAyah)}'),
+                        trailing: const Icon(Icons.chevron_left),
+                        onTap: () => openSurah(context, lastSurah, lastAyah).then((_) => tabTick.value++),
+                      ),
+                    ),
+
+                  // الإحصائيات السريعة
+                  Row(children: [
+                    stat(Icons.touch_app, arabicNumber(prefs.getInt('total') ?? 0), 'التسبيح', onTap: () => widget.onGo(4)),
+                    stat(Icons.bookmarks, arabicNumber(bookmarks.length), 'المرجعيات',
+                        onTap: () => Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => const BookmarksPage()))
+                            .then((_) => tabTick.value++)),
+                    stat(Icons.edit_note, arabicNumber(noteKeys.length), 'خواطري',
+                        onTap: () => Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => const BookmarksPage()))
+                            .then((_) => tabTick.value++)),
+                  ]),
+                  const SizedBox(height: 6),
+
+                  // شبكة الوصول السريع
+                  GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    childAspectRatio: 1.55,
+                    mainAxisSpacing: 4,
+                    crossAxisSpacing: 4,
+                    children: [
+                      quickTile(Icons.auto_stories, 'قصص الأنبياء', '١٦ قصة مع العبر والآيات', () {
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StoriesPage()));
+                      }),
+                      quickTile(Icons.stars, 'أسماء الله الحسنى', '٩٩ اسمًا مع معانيها', () {
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NamesPage()));
+                      }),
+                      quickTile(Icons.wb_sunny, 'الأذكار والرقية', 'الصباح والمساء والأدعية', () => widget.onGo(3)),
+                      quickTile(Icons.explore, 'المواقيت والقبلة', '${city.name} • بدون إنترنت', () => widget.onGo(2)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+}
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key});
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  double _font = prefs.getDouble('fontSize') ?? 26;
+
+  Future<void> _wipe() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('مسح البيانات'),
+        content: const Text('سيتم حذف المرجعيات والخواطر وخطة الختمة وموضع القراءة والعدادات والإعدادات. هل أنت متأكد؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('مسح')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await prefs.clear();
+    themeMode.value = ThemeMode.system;
+    if (mounted) {
+      setState(() => _font = 26);
+      toast(context, 'تم مسح البيانات');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('الإعدادات')),
+        body: Centered(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text('المظهر', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 8),
+              ValueListenableBuilder<ThemeMode>(
+                valueListenable: themeMode,
+                builder: (_, m, __) => SegmentedButton<ThemeMode>(
+                  segments: const [
+                    ButtonSegment(value: ThemeMode.system, label: Text('تلقائي')),
+                    ButtonSegment(value: ThemeMode.light, label: Text('فاتح')),
+                    ButtonSegment(value: ThemeMode.dark, label: Text('داكن')),
+                  ],
+                  selected: {m},
+                  onSelectionChanged: (v) {
+                    themeMode.value = v.first;
+                    prefs.setInt('theme', v.first.index);
+                  },
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Text('حجم خط القرآن', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              Slider(
+                value: _font,
+                min: 20,
+                max: 44,
+                divisions: 12,
+                label: arabicNumber(_font.round()),
+                onChanged: (v) => setState(() => _font = v),
+                onChangeEnd: (v) => prefs.setDouble('fontSize', v),
+              ),
+              Text(cleanVerse(1, 2),
+                  textAlign: TextAlign.center, style: TextStyle(fontFamily: kQuranFont, fontSize: _font, height: 2)),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('الاهتزاز عند التسبيح والأذكار'),
+                value: prefs.getBool('haptic') ?? true,
+                onChanged: (v) => setState(() => prefs.setBool('haptic', v)),
+              ),
+              const Divider(),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.record_voice_over),
+                title: const Text('القارئ'),
+                subtitle: Text(currentReciter.name),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () async {
+                  await pickReciter(context);
+                  if (mounted) setState(() {});
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.notifications_active_outlined),
+                title: const Text('تنبيهات الصلاة والأذكار'),
+                subtitle: Text(Notify.enabled ? 'مفعّلة' : 'غير مفعّلة'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () async {
+                  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifySettingsPage()));
+                  if (mounted) setState(() {});
+                },
+              ),
+              const Divider(),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.delete_forever, color: Colors.red),
+                title: const Text('مسح كل البيانات'),
+                onTap: _wipe,
+              ),
+              const SizedBox(height: 16),
+              const Center(child: Text('نور القرآن • النسخة ٢.٠ العالمية', style: TextStyle(fontSize: 12))),
+            ],
+          ),
+        ),
+      );
+}
