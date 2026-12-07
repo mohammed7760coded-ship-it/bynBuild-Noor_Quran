@@ -31,7 +31,7 @@ jobs:
             rm -f assets/fonts/AmiriQuran.ttf
           done
           if [ -f assets/fonts/AmiriQuran.ttf ]; then
-            printf '  fonts:\n    - family: AmiriQuran\n      fonts:\n        - asset: assets/fonts/AmiriQuran.ttf\n' >> pubspec.yaml
+            printf '\n  fonts:\n    - family: AmiriQuran\n      fonts:\n        - asset: assets/fonts/AmiriQuran.ttf\n' >> pubspec.yaml
           else
             echo "::warning::Quran font download failed, using default font"
           fi
@@ -69,6 +69,8 @@ jobs:
             echo "DEFINES=--dart-define=ADHAN=true" >> "$GITHUB_ENV"
           fi
       - run: flutter pub get
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos
       - name: Build arm64 APK
         run: flutter build apk --release --target-platform android-arm64 --split-per-abi $DEFINES
       - uses: actions/upload-artifact@v4
