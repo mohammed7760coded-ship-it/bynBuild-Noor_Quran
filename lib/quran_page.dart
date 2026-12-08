@@ -579,10 +579,11 @@ class _QuranPageState extends State<QuranPage> {
               ),
             ],
             bottom: const TabBar(
+              labelPadding: EdgeInsets.symmetric(horizontal: 6),
               tabs: [
-                Tab(text: 'السور'),
-                Tab(text: 'الأجزاء'),
-                Tab(text: 'الصفحات والسجدات'),
+                Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('السور'))),
+                Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('الأجزاء'))),
+                Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('الصفحات والسجدات'))),
               ],
             ),
           ),
